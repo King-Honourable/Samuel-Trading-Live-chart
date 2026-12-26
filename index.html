@@ -3,43 +3,60 @@
 <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 <style>body{margin:0;background:#0b0e11;color:#eee;font-family:Arial}header{padding:12px;display:flex;gap:8px;flex-wrap:wrap}
 input,select,button{padding:11px;border-radius:8px;border:1px solid #333;background:#161a1e;color:#fff;font-size:16px}
-button{background:#f0b90b;color:#000;font-weight:bold;border:0}#chart{height:52vh}.card{margin:12px;padding:14px;background:#161a1e;border-radius:12px;line-height:1.7}
-.big{font-size:24px;font-weight:bold}.long{color:#0ecb81}.short{color:#f6465d}.wait{color:#f0b90b}</style></head>
-<body><header><input id="sym" value="XPLUSDT" style="flex:1;min-width:130px">
+button{background:#f0b90b;color:#000;font-weight:bold;border:0}#wrap{position:relative;height:55vh}#chart{height:100%}
+.box{position:absolute;pointer-events:none;z-index:3}.lbl{position:absolute;right:4px;z-index:4;background:#333;color:#fff;padding:2px 6px;font-size:12px;border-radius:4px;pointer-events:none}
+.card{margin:12px;padding:14px;background:#161a1e;border-radius:12px;line-height:1.7}.big{font-size:24px;font-weight:bold}
+.long{color:#0ecb81}.short{color:#f6465d}.wait{color:#f0b90b}</style></head>
+<body><header><input id="sym" value="BTCUSDT" style="flex:1;min-width:130px">
 <select id="tf"><option value="15">15m</option><option value="60">1H</option><option value="240" selected>4H</option><option value="D">1D</option></select>
-<button onclick="run()">Analyze</button></header><div id="chart"></div><div class="card" id="out">Tap Analyze</div>
+<button onclick="run()">Analyze</button></header>
+<div id="wrap"><div id="chart"></div><div id="ov"></div></div><div class="card" id="out">Tap Analyze</div>
 <script>
-let chart=LightweightCharts.createChart(document.getElementById('chart'),{layout:{background:{color:'#0b0e11'},textColor:'#ccc'},grid:{vertLines:{color:'#222'},horzLines:{color:'#222'}},timeScale:{timeVisible:true}});
-let series=chart.addCandlestickSeries({upColor:'#0ecb81',downColor:'#f6465d',wickUpColor:'#0ecb81',wickDownColor:'#f6465d',borderVisible:false});
-let trend=chart.addLineSeries({color:'#f0b90b',lineWidth:2});
+let chart=LightweightCharts.createChart(document.getElementById('chart'),{layout:{background:{color:'#0b0e11'},textColor:'#ccc'},grid:{vertLines:{color:'#1c2127'},horzLines:{color:'#1c2127'}},timeScale:{timeVisible:true},rightPriceScale:{borderColor:'#333'}});
+let s=chart.addCandlestickSeries({upColor:'#0ecb81',downColor:'#f6465d',wickUpColor:'#0ecb81',wickDownColor:'#f6465d',borderVisible:false});
+let trend=chart.addLineSeries({color:'#f0b90b',lineWidth:2,priceLineVisible:false,lastValueVisible:false});
+let lines=[];
 async function getK(sym,tf){let m={'15':'15m','60':'1h','240':'4h','D':'1d'};let r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${m[tf]}&limit=200`);let j=await r.json();
 if(!Array.isArray(j))throw Error('Pair not found');return j.map(x=>({time:x[0]/1000,open:+x[1],high:+x[2],low:+x[3],close:+x[4],vol:+x[5]}));}
 function ema(a,p){let k=2/(p+1),e=a[0];a.forEach(v=>e=v*k+e*(1-k));return e;}
-function fmt(n){return n>=1?n.toFixed(4):n.toPrecision(5);}
+function fmt(n){return n>=100?n.toFixed(2):n>=1?n.toFixed(4):n.toPrecision(5);}
+function drawBox(top,bottom,left,width,color,label){let y1=s.priceToCoordinate(top),y2=s.priceToCoordinate(bottom);if(y1==null||y2==null)return;
+let d=document.createElement('div');d.className='box';d.style.cssText=`left:${left}%;width:${width}%;top:${Math.min(y1,y2)}px;height:${Math.max(4,Math.abs(y2-y1))}px;background:${color}`;
+document.getElementById('ov').appendChild(d);
+let l=document.createElement('div');l.className='lbl';l.style.top=Math.min(y1,y2)+'px';l.textContent=label+' '+fmt(top);
+document.getElementById('ov').appendChild(l);}
 async function run(){let sym=document.getElementById('sym').value.trim().toUpperCase();if(!sym.endsWith('USDT'))sym+='USDT';
 let out=document.getElementById('out');out.innerHTML='Loading '+sym+'...';
 try{let tf=document.getElementById('tf').value;let d=await getK(sym,tf),d4=await getK(sym,'240'),d15=await getK(sym,'15');
-series.setData(d);chart.timeScale().fitContent();
+lines.forEach(l=>s.removePriceLine(l));lines=[];document.getElementById('ov').innerHTML='';
+s.setData(d);chart.timeScale().setVisibleLogicalRange({from:d.length-80,to:d.length+18});
 let price=d[d.length-1].close,closes=d4.map(x=>x.close),bias=ema(closes.slice(-60),20)>ema(closes.slice(-60),50)?'LONG':'SHORT';
-let recent=d4.slice(-60),sup=Math.min(...recent.map(x=>x.low)),res=Math.max(...recent.map(x=>x.high));
-let lows=d.slice(-50).sort((a,b)=>a.low-b.low).slice(0,2).sort((a,b)=>a.time-b.time).map(x=>({time:x.time,value:x.low}));
-let highs=d.slice(-50).sort((a,b)=>b.high-a.high).slice(0,2).sort((a,b)=>a.time-b.time).map(x=>({time:x.time,value:x.high}));
+let recent=d4.slice(-60),sup=Math.min(...recent.map(x=>x.low)),res=Math.max(...recent.map(x=>x.high)),range=res-sup;
+let demTop=sup+range*0.15,supBot=res-range*0.15;
+let lows=d.slice(-60).sort((a,b)=>a.low-b.low).slice(0,2).sort((a,b)=>a.time-b.time).map(x=>({time:x.time,value:x.low}));
+let highs=d.slice(-60).sort((a,b)=>b.high-a.high).slice(0,2).sort((a,b)=>a.time-b.time).map(x=>({time:x.time,value:x.high}));
 trend.setData(bias==='LONG'?lows:highs);
-[sup,res].forEach((p,i)=>series.createPriceLine({price:p,color:i?'#f6465d':'#0ecb81',lineWidth:1,title:i?'Resistance/Supply':'Support/Demand'}));
+let atr=d15.slice(-14).reduce((a,x)=>a+(x.high-x.low),0)/14;
+let entry=bias==='LONG'?demTop:supBot;
+let sl=bias==='LONG'?sup-atr*0.5:res+atr*0.5,risk=Math.abs(entry-sl);
+let tp1=bias==='LONG'?entry+risk*1.5:entry-risk*1.5,tp2=bias==='LONG'?Math.min(res,entry+risk*2.5):Math.max(sup,entry-risk*2.5);
+[[entry,'#f0b90b','LIMIT'],[sl,'#f6465d','SL'],[tp1,'#0ecb81','TP1'],[tp2,'#0ecb81','TP2']].forEach(x=>lines.push(s.createPriceLine({price:x[0],color:x[1],lineWidth:2,lineStyle:2,title:x[2]})));
 let last=d15[d15.length-1],prev=d15[d15.length-2];
-let sweepEngulf=bias==='LONG'?(last.close>last.open&&last.close>=prev.open&&last.open<=prev.close):(last.close<last.open&&last.close<=prev.open&&last.open>=prev.close);
-let entry=price,sl=bias==='LONG'?sup*0.998:res*1.002,risk=Math.abs(entry-sl);
-let tp1=bias==='LONG'?entry+risk*1.5:entry-risk*1.5,tp2=bias==='LONG'?entry+risk*2.5:entry-risk*2.5;
-let nearZone=bias==='LONG'?price<sup+(res-sup)*0.35:price>res-(res-sup)*0.35;
-let verdict=(nearZone&&sweepEngulf)?bias:'NO TRADE / WAIT';
+let engulf=bias==='LONG'?(last.close>last.open&&last.close>=prev.open&&last.open<=prev.close):(last.close<last.open&&last.close<=prev.open&&last.open>=prev.close);
+let inZone=bias==='LONG'?price<=demTop+atr:price>=supBot-atr;
+let verdict=(inZone&&engulf)?bias:'LIMIT WAIT';
+setTimeout(()=>{drawBox(res,supBot,38,42,'rgba(150,150,150,.55)','SUPPLY');
+drawBox(demTop,sup,38,42,'rgba(150,150,150,.55)','DEMAND');
+drawBox(Math.max(entry,tp2),Math.min(entry,tp2),81,15,'rgba(80,140,255,.45)','TP ZONE');
+drawBox(Math.max(entry,sl),Math.min(entry,sl),81,15,'rgba(246,70,93,.35)','SL ZONE');},300);
 out.innerHTML=`<div class="big ${verdict==='LONG'?'long':verdict==='SHORT'?'short':'wait'}">${sym} : ${verdict}</div>
-Bias (4H EMA): <b>${bias}</b><br>Current price: <b>${fmt(price)}</b><br>
-Demand/Support: <b>${fmt(sup)}</b><br>Supply/Resistance: <b>${fmt(res)}</b><br>
-15m sweep + engulfing: <b>${sweepEngulf?'YES':'Not yet'}</b><br>
-Price near correct zone: <b>${nearZone?'YES':'NO, wait for pullback'}</b><br><hr>
-Entry zone: <b>${fmt(entry)}</b><br>Stop loss: <b>${fmt(sl)}</b><br>TP1 (1.5R): <b>${fmt(tp1)}</b><br>TP2 (2.5R): <b>${fmt(tp2)}</b><br>
-Invalidation: ${bias==='LONG'?'4H close below support':'4H close above resistance'}<br>
-<small>Yellow line = trendline. Green/red lines = demand/supply. No trade if verdict na WAIT.</small>`;
-}catch(e){out.innerHTML='Error: '+e.message+'<br>Check pair name, example BTCUSDT';}}
+Bias (4H): <b>${bias}</b> | Price: <b>${fmt(price)}</b><br>
+Supply zone: <b>${fmt(supBot)} - ${fmt(res)}</b><br>Demand zone: <b>${fmt(sup)} - ${fmt(demTop)}</b><br>
+15m engulfing: <b>${engulf?'YES':'Not yet'}</b> | Price for zone: <b>${inZone?'YES':'NO'}</b><hr>
+<b>LIMIT ORDER SETUP</b><br>Limit entry: <b>${fmt(entry)}</b><br>Stop loss: <b>${fmt(sl)}</b><br>
+TP1 (1.5R): <b>${fmt(tp1)}</b><br>TP2: <b>${fmt(tp2)}</b><br>
+Invalidation: ${bias==='LONG'?'close below '+fmt(sup):'close above '+fmt(res)}<br>
+<small>Grey boxes = supply/demand like your example. Blue box = profit zone, red box = loss zone, dotted lines = limit/SL/TP. Set limit order for Bybit only if you agree, no be automatic.</small>`;
+}catch(e){out.innerHTML='Error: '+e.message;}}
 run();
 </script></body></html>
