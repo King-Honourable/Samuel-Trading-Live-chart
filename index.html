@@ -6,7 +6,7 @@ input,select,button{padding:11px;border-radius:8px;border:1px solid #333;backgro
 button{background:#f0b90b;color:#000;font-weight:bold;border:0}#wrap{position:relative;height:55vh}#chart{height:100%}
 .box{position:absolute;pointer-events:none;z-index:3}.lbl{position:absolute;right:4px;z-index:4;background:#333;color:#fff;padding:2px 6px;font-size:12px;border-radius:4px;pointer-events:none}
 .card{margin:12px;padding:14px;background:#161a1e;border-radius:12px;line-height:1.75}.big{font-size:24px;font-weight:bold}
-.long{color:#0ecb81}.short{color:#f6465d}.wait{color:#f0b90b}.ok{color:#0ecb81}.bad{color:#f6465d}</style></head>
+.long{color:#0ecb81}.short{color:#f6465d}.wait{color:#f0b90b}</style></head>
 <body><header><input id="sym" value="ETCUSDT" style="flex:1;min-width:130px">
 <select id="tf"><option value="15">15m</option><option value="60">1H</option><option value="240" selected>4H</option><option value="D">1D</option></select>
 <button onclick="run()">Analyze</button></header>
@@ -22,8 +22,8 @@ function fmt(n){return n>=100?n.toFixed(2):n>=1?n.toFixed(4):n.toPrecision(5);}
 function swings(d){let hi=[],lo=[];for(let i=3;i<d.length-3;i++){if(d[i].high==Math.max(...d.slice(i-3,i+4).map(x=>x.high)))hi.push(d[i]);
 if(d[i].low==Math.min(...d.slice(i-3,i+4).map(x=>x.low)))lo.push(d[i]);}return{hi,lo};}
 function rsi(c){let g=0,l=0;for(let i=c.length-14;i<c.length;i++){let x=c[i]-c[i-1];x>0?g+=x:l-=x;}return l?100-100/(1+g/l):100;}
-function drawBox(top,bottom,left,width,color,label){let y1=s.priceToCoordinate(top),y2=s.priceToCoordinate(bottom);if(y1==null||y2==null)return;
-let d=document.createElement('div');d.className='box';d.style.cssText=`left:${left}%;width:${width}%;top:${Math.min(y1,y2)}px;height:${Math.max(5,Math.abs(y2-y1))}px;background:${color}`;
+function drawBox(top,bottom,color,label){let y1=s.priceToCoordinate(top),y2=s.priceToCoordinate(bottom);if(y1==null||y2==null)return;
+let d=document.createElement('div');d.className='box';d.style.cssText=`left:81%;width:14%;top:${Math.min(y1,y2)}px;height:${Math.max(5,Math.abs(y2-y1))}px;background:${color}`;
 document.getElementById('ov').appendChild(d);let l=document.createElement('div');l.className='lbl';l.style.top=Math.min(y1,y2)+'px';l.textContent=label;
 document.getElementById('ov').appendChild(l);}
 async function run(){let sym=document.getElementById('sym').value.trim().toUpperCase().replace('/','');if(!sym.endsWith('USDT'))sym+='USDT';
@@ -54,19 +54,17 @@ let disp=Math.abs(last.close-last.open)>d15.slice(-15).reduce((a,x)=>a+Math.abs(
 let r=rsi(d1.map(x=>x.close)),rsiOk=bias==='LONG'?(r>45&&r<68):(r<55&&r>32);
 let volOk=last.vol>d15.slice(-21,-1).reduce((a,x)=>a+x.vol,0)/20*1.2;
 let inZone=bias==='LONG'?price<=demTop+atr*.3:price>=supBot-atr*.3;
-let checks=[['1D+4H+1H align',htfAlign,20],['4H structure HH/HL or LH/LL',structOk,15],['Correct premium/discount location',locOk,15],
+let checks=[['1D+4H+1H align',htfAlign,20],['4H structure',structOk,15],['Correct premium/discount location',locOk,15],
 ['Price inside POI zone',inZone,15],['Liquidity sweep',sweep,10],['15m engulfing',engulf,10],['Displacement candle',disp,5],
-['RSI healthy, not overextended',rsiOk,5],['Volume expansion',volOk,5]];
+['RSI healthy',rsiOk,5],['Volume expansion',volOk,5]];
 let score=checks.reduce((a,c)=>a+(c[1]?c[2]:0),0);if(rr<2)score=Math.min(score,89);
 let aPlus=score>=90&&rr>=2;
 let pts=bias==='LONG'?sw.lo.slice(-2):sw.hi.slice(-2);
 trend.setData(pts.map(x=>({time:x.time,value:bias==='LONG'?x.low:x.high})));
-setTimeout(()=>{drawBox(supTop,supBot,35,45,'rgba(150,150,150,.55)','SUPPLY '+fmt(supBot)+'-'+fmt(supTop));
-drawBox(demTop,demBot,35,45,'rgba(150,150,150,.55)','DEMAND '+fmt(demBot)+'-'+fmt(demTop));
-if(aPlus){drawBox(Math.max(entry,tp2),Math.min(entry,tp2),81,14,'rgba(14,203,129,.45)','TP GREEN');
-drawBox(Math.max(entry,sl),Math.min(entry,sl),81,14,'rgba(246,70,93,.40)','SL');}},350);
-if(aPlus)[[entry,'#f0b90b','LIMIT '+fmt(entry)],[sl,'#f6465d','SL '+fmt(sl)],[tp1,'#0ecb81','TP1 '+fmt(tp1)],[tp2,'#0ecb81','TP2 '+fmt(tp2)]]
+if(aPlus){[[entry,'#f0b90b','LIMIT '+fmt(entry)],[sl,'#f6465d','SL '+fmt(sl)],[tp1,'#0ecb81','TP1 '+fmt(tp1)],[tp2,'#0ecb81','TP2 '+fmt(tp2)]]
 .forEach(x=>lines.push(s.createPriceLine({price:x[0],color:x[1],lineWidth:2,lineStyle:2,title:x[2]})));
+setTimeout(()=>{drawBox(Math.max(entry,tp2),Math.min(entry,tp2),'rgba(14,203,129,.45)','TP');
+drawBox(Math.max(entry,sl),Math.min(entry,sl),'rgba(246,70,93,.40)','SL');},350);}
 let missing=checks.filter(c=>!c[1]).map(c=>c[0]);if(rr<2)missing.push('RR under 1:2, na 1:'+rr.toFixed(2));
 out.innerHTML=`<div class="big ${aPlus?(bias==='LONG'?'long':'short'):'wait'}">${sym} : ${aPlus?'A+ '+bias:'NO A+ SETUP'}</div>
 <b>Confidence: ${score}/100</b> ${aPlus?'✅ 90%+':'❌ under 90%, no limit order'}<br>
@@ -74,8 +72,8 @@ Leaning bias: <b>${bias}</b> | Price: <b>${fmt(price)}</b> | Location: <b>${pos.
 1D: <b>${trends['1D']?'BULLISH':'BEARISH'}</b> | 4H: <b>${trends['4H']?'BULLISH':'BEARISH'}</b> | 1H: <b>${trends['1H']?'BULLISH':'BEARISH'}</b> | RSI: <b>${r.toFixed(0)}</b><br>
 Supply: <b>${fmt(supBot)} - ${fmt(supTop)}</b><br>Demand: <b>${fmt(demBot)} - ${fmt(demTop)}</b><hr>
 ${aPlus?`<b>A+ ${bias} LIMIT ORDER</b><br>Limit entry: <b>${fmt(entry)}</b><br>SL: <b>${fmt(sl)}</b><br>TP1: <b>${fmt(tp1)}</b><br>TP2: <b>${fmt(tp2)}</b><br>RR: <b>1:${rr.toFixed(2)}</b>`
-:`<b>NO LIMIT ORDER DROP.</b><br>Wetin missing:<br>• ${missing.join('<br>• ')}<br><br>Wait make price reach POI + confirmation complete, or check another pair.`}<br>
-<small>A+ no mean guaranteed win, e mean all confluence align. Still use proper risk size.</small>`;
+:`<b>NO LIMIT ORDER DROP.</b><br>Wetin missing:<br>• ${missing.join('<br>• ')}`}<br>
+<small>Only A+ 90%+ go draw limit order box.</small>`;
 }catch(e){out.innerHTML='Error: '+e.message;}}
 run();
 </script></body></html>
