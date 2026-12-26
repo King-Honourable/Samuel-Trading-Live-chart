@@ -1,0 +1,46 @@
+<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Samuel Trading Live Chart</title>
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>body{margin:0;background:#0b0e11;color:#eee;font-family:Arial}header{padding:12px;display:flex;gap:8px;flex-wrap:wrap}
+input,select,button{padding:11px;border-radius:8px;border:1px solid #333;background:#161a1e;color:#fff;font-size:16px}
+button{background:#f0b90b;color:#000;font-weight:bold;border:0}#chart{height:52vh}.card{margin:12px;padding:14px;background:#161a1e;border-radius:12px;line-height:1.7}
+.big{font-size:24px;font-weight:bold}.long{color:#0ecb81}.short{color:#f6465d}.wait{color:#f0b90b}</style></head>
+<body><header><input id="sym" value="XPLUSDT" style="flex:1;min-width:130px">
+<select id="tf"><option value="15">15m</option><option value="60">1H</option><option value="240" selected>4H</option><option value="D">1D</option></select>
+<button onclick="run()">Analyze</button></header><div id="chart"></div><div class="card" id="out">Tap Analyze</div>
+<script>
+let chart=LightweightCharts.createChart(document.getElementById('chart'),{layout:{background:{color:'#0b0e11'},textColor:'#ccc'},grid:{vertLines:{color:'#222'},horzLines:{color:'#222'}},timeScale:{timeVisible:true}});
+let series=chart.addCandlestickSeries({upColor:'#0ecb81',downColor:'#f6465d',wickUpColor:'#0ecb81',wickDownColor:'#f6465d',borderVisible:false});
+let trend=chart.addLineSeries({color:'#f0b90b',lineWidth:2});
+async function getK(sym,tf){let r=await fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${sym}&interval=${tf}&limit=200`);let j=await r.json();
+if(j.retCode!==0)throw Error(j.retMsg);return j.result.list.reverse().map(x=>({time:+x[0]/1000,open:+x[1],high:+x[2],low:+x[3],close:+x[4],vol:+x[5]}));}
+function ema(a,p){let k=2/(p+1),e=a[0];a.forEach(v=>e=v*k+e*(1-k));return e;}
+function fmt(n){return n>=1?n.toFixed(4):n.toPrecision(5);}
+async function run(){let sym=document.getElementById('sym').value.trim().toUpperCase();if(!sym.endsWith('USDT'))sym+='USDT';
+let out=document.getElementById('out');out.innerHTML='Loading '+sym+'...';
+try{let tf=document.getElementById('tf').value;let d=await getK(sym,tf),d4=await getK(sym,'240'),d15=await getK(sym,'15');
+series.setData(d);chart.timeScale().fitContent();
+let price=d[d.length-1].close,closes=d4.map(x=>x.close),bias=ema(closes.slice(-60),20)>ema(closes.slice(-60),50)?'LONG':'SHORT';
+let recent=d4.slice(-60),sup=Math.min(...recent.map(x=>x.low)),res=Math.max(...recent.map(x=>x.high));
+let lows=d.slice(-50).map((x,i)=>({time:x.time,value:x.low})).sort((a,b)=>a.value-b.value).slice(0,2).sort((a,b)=>a.time-b.time);
+let highs=d.slice(-50).map((x,i)=>({time:x.time,value:x.high})).sort((a,b)=>b.value-a.value).slice(0,2).sort((a,b)=>a.time-b.time);
+trend.setData(bias==='LONG'?lows:highs);
+[sup,res].forEach((p,i)=>series.createPriceLine({price:p,color:i?'#f6465d':'#0ecb81',lineWidth:1,title:i?'Resistance/Supply':'Support/Demand'}));
+let obv=0;for(let i=1;i<d4.length;i++)obv+=Math.sign(d4[i].close-d4[i-1].close)*d4[i].vol;
+let last=d15[d15.length-1],prev=d15[d15.length-2];
+let sweepEngulf=bias==='LONG'?(last.close>last.open&&last.close>=prev.open&&last.open<=prev.close):(last.close<last.open&&last.close<=prev.open&&last.open>=prev.close);
+let entry=price,sl=bias==='LONG'?sup*0.998:res*1.002,risk=Math.abs(entry-sl);
+let tp1=bias==='LONG'?entry+risk*1.5:entry-risk*1.5,tp2=bias==='LONG'?entry+risk*2.5:entry-risk*2.5;
+let nearZone=bias==='LONG'?price<sup+(res-sup)*0.35:price>res-(res-sup)*0.35;
+let verdict=(nearZone&&sweepEngulf)?bias:'NO TRADE / WAIT';
+out.innerHTML=`<div class="big ${verdict==='LONG'?'long':verdict==='SHORT'?'short':'wait'}">${sym} : ${verdict}</div>
+Bias (4H EMA): <b>${bias}</b><br>Current price: <b>${fmt(price)}</b><br>
+Demand/Support: <b>${fmt(sup)}</b><br>Supply/Resistance: <b>${fmt(res)}</b><br>
+15m sweep + engulfing: <b>${sweepEngulf?'YES':'Not yet'}</b><br>
+Price near correct zone: <b>${nearZone?'YES':'NO, wait for pullback'}</b><br><hr>
+Entry zone: <b>${fmt(entry)}</b><br>Stop loss: <b>${fmt(sl)}</b><br>TP1 (1.5R): <b>${fmt(tp1)}</b><br>TP2 (2.5R): <b>${fmt(tp2)}</b><br>
+Invalidation: ${bias==='LONG'?'4H close below support':'4H close above resistance'}<br>
+<small>Yellow line = trendline. Green/red lines = demand/supply. No trade if verdict na WAIT.</small>`;
+}catch(e){out.innerHTML='Error: '+e.message+'<br>Check pair name, example BTCUSDT';}}
+run();
+</script></body></html>
