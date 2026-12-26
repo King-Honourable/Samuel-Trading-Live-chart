@@ -12,8 +12,8 @@ button{background:#f0b90b;color:#000;font-weight:bold;border:0}#chart{height:52v
 let chart=LightweightCharts.createChart(document.getElementById('chart'),{layout:{background:{color:'#0b0e11'},textColor:'#ccc'},grid:{vertLines:{color:'#222'},horzLines:{color:'#222'}},timeScale:{timeVisible:true}});
 let series=chart.addCandlestickSeries({upColor:'#0ecb81',downColor:'#f6465d',wickUpColor:'#0ecb81',wickDownColor:'#f6465d',borderVisible:false});
 let trend=chart.addLineSeries({color:'#f0b90b',lineWidth:2});
-async function getK(sym,tf){let r=await fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${sym}&interval=${tf}&limit=200`);let j=await r.json();
-if(j.retCode!==0)throw Error(j.retMsg);return j.result.list.reverse().map(x=>({time:+x[0]/1000,open:+x[1],high:+x[2],low:+x[3],close:+x[4],vol:+x[5]}));}
+async function getK(sym,tf){let m={'15':'15m','60':'1h','240':'4h','D':'1d'};let r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${m[tf]}&limit=200`);let j=await r.json();
+if(!Array.isArray(j))throw Error('Pair not found');return j.map(x=>({time:x[0]/1000,open:+x[1],high:+x[2],low:+x[3],close:+x[4],vol:+x[5]}));}
 function ema(a,p){let k=2/(p+1),e=a[0];a.forEach(v=>e=v*k+e*(1-k));return e;}
 function fmt(n){return n>=1?n.toFixed(4):n.toPrecision(5);}
 async function run(){let sym=document.getElementById('sym').value.trim().toUpperCase();if(!sym.endsWith('USDT'))sym+='USDT';
@@ -22,11 +22,10 @@ try{let tf=document.getElementById('tf').value;let d=await getK(sym,tf),d4=await
 series.setData(d);chart.timeScale().fitContent();
 let price=d[d.length-1].close,closes=d4.map(x=>x.close),bias=ema(closes.slice(-60),20)>ema(closes.slice(-60),50)?'LONG':'SHORT';
 let recent=d4.slice(-60),sup=Math.min(...recent.map(x=>x.low)),res=Math.max(...recent.map(x=>x.high));
-let lows=d.slice(-50).map((x,i)=>({time:x.time,value:x.low})).sort((a,b)=>a.value-b.value).slice(0,2).sort((a,b)=>a.time-b.time);
-let highs=d.slice(-50).map((x,i)=>({time:x.time,value:x.high})).sort((a,b)=>b.value-a.value).slice(0,2).sort((a,b)=>a.time-b.time);
+let lows=d.slice(-50).sort((a,b)=>a.low-b.low).slice(0,2).sort((a,b)=>a.time-b.time).map(x=>({time:x.time,value:x.low}));
+let highs=d.slice(-50).sort((a,b)=>b.high-a.high).slice(0,2).sort((a,b)=>a.time-b.time).map(x=>({time:x.time,value:x.high}));
 trend.setData(bias==='LONG'?lows:highs);
 [sup,res].forEach((p,i)=>series.createPriceLine({price:p,color:i?'#f6465d':'#0ecb81',lineWidth:1,title:i?'Resistance/Supply':'Support/Demand'}));
-let obv=0;for(let i=1;i<d4.length;i++)obv+=Math.sign(d4[i].close-d4[i-1].close)*d4[i].vol;
 let last=d15[d15.length-1],prev=d15[d15.length-2];
 let sweepEngulf=bias==='LONG'?(last.close>last.open&&last.close>=prev.open&&last.open<=prev.close):(last.close<last.open&&last.close<=prev.open&&last.open>=prev.close);
 let entry=price,sl=bias==='LONG'?sup*0.998:res*1.002,risk=Math.abs(entry-sl);
