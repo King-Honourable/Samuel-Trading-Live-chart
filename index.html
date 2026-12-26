@@ -5,58 +5,77 @@
 input,select,button{padding:11px;border-radius:8px;border:1px solid #333;background:#161a1e;color:#fff;font-size:16px}
 button{background:#f0b90b;color:#000;font-weight:bold;border:0}#wrap{position:relative;height:55vh}#chart{height:100%}
 .box{position:absolute;pointer-events:none;z-index:3}.lbl{position:absolute;right:4px;z-index:4;background:#333;color:#fff;padding:2px 6px;font-size:12px;border-radius:4px;pointer-events:none}
-.card{margin:12px;padding:14px;background:#161a1e;border-radius:12px;line-height:1.7}.big{font-size:24px;font-weight:bold}
-.long{color:#0ecb81}.short{color:#f6465d}.wait{color:#f0b90b}</style></head>
-<body><header><input id="sym" value="BTCUSDT" style="flex:1;min-width:130px">
+.card{margin:12px;padding:14px;background:#161a1e;border-radius:12px;line-height:1.75}.big{font-size:24px;font-weight:bold}
+.long{color:#0ecb81}.short{color:#f6465d}.wait{color:#f0b90b}.ok{color:#0ecb81}.bad{color:#f6465d}</style></head>
+<body><header><input id="sym" value="ETCUSDT" style="flex:1;min-width:130px">
 <select id="tf"><option value="15">15m</option><option value="60">1H</option><option value="240" selected>4H</option><option value="D">1D</option></select>
 <button onclick="run()">Analyze</button></header>
-<div id="wrap"><div id="chart"></div><div id="ov"></div></div><div class="card" id="out">Tap Analyze</div>
+<div id="wrap"><div id="chart"></div><div id="ov"></div></div><div class="card" id="out">Drop any pair, tap Analyze</div>
 <script>
-let chart=LightweightCharts.createChart(document.getElementById('chart'),{layout:{background:{color:'#0b0e11'},textColor:'#ccc'},grid:{vertLines:{color:'#1c2127'},horzLines:{color:'#1c2127'}},timeScale:{timeVisible:true},rightPriceScale:{borderColor:'#333'}});
+let chart=LightweightCharts.createChart(document.getElementById('chart'),{layout:{background:{color:'#0b0e11'},textColor:'#ccc'},grid:{vertLines:{color:'#1c2127'},horzLines:{color:'#1c2127'}},timeScale:{timeVisible:true}});
 let s=chart.addCandlestickSeries({upColor:'#0ecb81',downColor:'#f6465d',wickUpColor:'#0ecb81',wickDownColor:'#f6465d',borderVisible:false});
-let trend=chart.addLineSeries({color:'#f0b90b',lineWidth:2,priceLineVisible:false,lastValueVisible:false});
-let lines=[];
-async function getK(sym,tf){let m={'15':'15m','60':'1h','240':'4h','D':'1d'};let r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${m[tf]}&limit=200`);let j=await r.json();
-if(!Array.isArray(j))throw Error('Pair not found');return j.map(x=>({time:x[0]/1000,open:+x[1],high:+x[2],low:+x[3],close:+x[4],vol:+x[5]}));}
+let trend=chart.addLineSeries({color:'#f0b90b',lineWidth:2,priceLineVisible:false,lastValueVisible:false});let lines=[];
+async function getK(sym,tf){let m={'15':'15m','60':'1h','240':'4h','D':'1d'};let r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${m[tf]}&limit=250`);let j=await r.json();
+if(!Array.isArray(j))throw Error('Pair not found, check spelling');return j.map(x=>({time:x[0]/1000,open:+x[1],high:+x[2],low:+x[3],close:+x[4],vol:+x[5]}));}
 function ema(a,p){let k=2/(p+1),e=a[0];a.forEach(v=>e=v*k+e*(1-k));return e;}
 function fmt(n){return n>=100?n.toFixed(2):n>=1?n.toFixed(4):n.toPrecision(5);}
+function swings(d){let hi=[],lo=[];for(let i=3;i<d.length-3;i++){if(d[i].high==Math.max(...d.slice(i-3,i+4).map(x=>x.high)))hi.push(d[i]);
+if(d[i].low==Math.min(...d.slice(i-3,i+4).map(x=>x.low)))lo.push(d[i]);}return{hi,lo};}
+function rsi(c){let g=0,l=0;for(let i=c.length-14;i<c.length;i++){let x=c[i]-c[i-1];x>0?g+=x:l-=x;}return l?100-100/(1+g/l):100;}
 function drawBox(top,bottom,left,width,color,label){let y1=s.priceToCoordinate(top),y2=s.priceToCoordinate(bottom);if(y1==null||y2==null)return;
-let d=document.createElement('div');d.className='box';d.style.cssText=`left:${left}%;width:${width}%;top:${Math.min(y1,y2)}px;height:${Math.max(4,Math.abs(y2-y1))}px;background:${color}`;
-document.getElementById('ov').appendChild(d);
-let l=document.createElement('div');l.className='lbl';l.style.top=Math.min(y1,y2)+'px';l.textContent=label+' '+fmt(top);
+let d=document.createElement('div');d.className='box';d.style.cssText=`left:${left}%;width:${width}%;top:${Math.min(y1,y2)}px;height:${Math.max(5,Math.abs(y2-y1))}px;background:${color}`;
+document.getElementById('ov').appendChild(d);let l=document.createElement('div');l.className='lbl';l.style.top=Math.min(y1,y2)+'px';l.textContent=label;
 document.getElementById('ov').appendChild(l);}
-async function run(){let sym=document.getElementById('sym').value.trim().toUpperCase();if(!sym.endsWith('USDT'))sym+='USDT';
-let out=document.getElementById('out');out.innerHTML='Loading '+sym+'...';
-try{let tf=document.getElementById('tf').value;let d=await getK(sym,tf),d4=await getK(sym,'240'),d15=await getK(sym,'15');
+async function run(){let sym=document.getElementById('sym').value.trim().toUpperCase().replace('/','');if(!sym.endsWith('USDT'))sym+='USDT';
+let out=document.getElementById('out');out.innerHTML='Analyzing '+sym+' for A+ only...';
+try{let tf=document.getElementById('tf').value;
+let [d,dD,d4,d1,d15]=await Promise.all([getK(sym,tf),getK(sym,'D'),getK(sym,'240'),getK(sym,'60'),getK(sym,'15')]);
 lines.forEach(l=>s.removePriceLine(l));lines=[];document.getElementById('ov').innerHTML='';
-s.setData(d);chart.timeScale().setVisibleLogicalRange({from:d.length-80,to:d.length+18});
-let price=d[d.length-1].close,closes=d4.map(x=>x.close),bias=ema(closes.slice(-60),20)>ema(closes.slice(-60),50)?'LONG':'SHORT';
-let recent=d4.slice(-60),sup=Math.min(...recent.map(x=>x.low)),res=Math.max(...recent.map(x=>x.high)),range=res-sup;
-let demTop=sup+range*0.15,supBot=res-range*0.15;
-let lows=d.slice(-60).sort((a,b)=>a.low-b.low).slice(0,2).sort((a,b)=>a.time-b.time).map(x=>({time:x.time,value:x.low}));
-let highs=d.slice(-60).sort((a,b)=>b.high-a.high).slice(0,2).sort((a,b)=>a.time-b.time).map(x=>({time:x.time,value:x.high}));
-trend.setData(bias==='LONG'?lows:highs);
-let atr=d15.slice(-14).reduce((a,x)=>a+(x.high-x.low),0)/14;
-let entry=bias==='LONG'?demTop:supBot;
-let sl=bias==='LONG'?sup-atr*0.5:res+atr*0.5,risk=Math.abs(entry-sl);
-let tp1=bias==='LONG'?entry+risk*1.5:entry-risk*1.5,tp2=bias==='LONG'?Math.min(res,entry+risk*2.5):Math.max(sup,entry-risk*2.5);
-[[entry,'#f0b90b','LIMIT'],[sl,'#f6465d','SL'],[tp1,'#0ecb81','TP1'],[tp2,'#0ecb81','TP2']].forEach(x=>lines.push(s.createPriceLine({price:x[0],color:x[1],lineWidth:2,lineStyle:2,title:x[2]})));
+s.setData(d);chart.timeScale().setVisibleLogicalRange({from:d.length-85,to:d.length+18});
+let price=d[d.length-1].close,trends={};
+[['1D',dD],['4H',d4],['1H',d1]].forEach(x=>{let c=x[1].map(y=>y.close);trends[x[0]]=ema(c.slice(-80),20)>ema(c.slice(-80),50);});
+let bias=(trends['1D']&&trends['4H'])?'LONG':(!trends['1D']&&!trends['4H'])?'SHORT':(trends['4H']?'LONG':'SHORT');
+let htfAlign=bias==='LONG'?(trends['1D']&&trends['4H']&&trends['1H']):(!trends['1D']&&!trends['4H']&&!trends['1H']);
+let sw=swings(d4),lh2=sw.hi.slice(-2),ll2=sw.lo.slice(-2);
+let structOk=bias==='LONG'?(lh2[1].high>lh2[0].high&&ll2[1].low>ll2[0].low):(lh2[1].high<lh2[0].high&&ll2[1].low<ll2[0].low);
+let atr=d4.slice(-14).reduce((a,x)=>a+x.high-x.low,0)/14;
+let demC=sw.lo.filter(x=>x.low<price).sort((a,b)=>b.low-a.low)[0],supC=sw.hi.filter(x=>x.high>price).sort((a,b)=>a.high-b.high)[0];
+let demBot=demC.low,demTop=Math.max(demC.open,demC.close);if(demTop-demBot<atr*.25)demTop=demBot+atr*.35;
+let supTop=supC.high,supBot=Math.min(supC.open,supC.close);if(supTop-supBot<atr*.25)supBot=supTop-atr*.35;
+let rHi=Math.max(...d4.slice(-80).map(x=>x.high)),rLo=Math.min(...d4.slice(-80).map(x=>x.low)),pos=(price-rLo)/(rHi-rLo)*100;
+let locOk=bias==='LONG'?pos<45:pos>55;
+let entry=bias==='LONG'?demTop:supBot,sl=bias==='LONG'?demBot-atr*.35:supTop+atr*.35,risk=Math.abs(entry-sl);
+let tp1=bias==='LONG'?entry+risk*1.5:entry-risk*1.5;
+let tp2=bias==='LONG'?Math.min(supBot,entry+risk*3):Math.max(demTop,entry-risk*3),rr=Math.abs(tp2-entry)/risk;
 let last=d15[d15.length-1],prev=d15[d15.length-2];
 let engulf=bias==='LONG'?(last.close>last.open&&last.close>=prev.open&&last.open<=prev.close):(last.close<last.open&&last.close<=prev.open&&last.open>=prev.close);
-let inZone=bias==='LONG'?price<=demTop+atr:price>=supBot-atr;
-let verdict=(inZone&&engulf)?bias:'LIMIT WAIT';
-setTimeout(()=>{drawBox(res,supBot,38,42,'rgba(150,150,150,.55)','SUPPLY');
-drawBox(demTop,sup,38,42,'rgba(150,150,150,.55)','DEMAND');
-drawBox(Math.max(entry,tp2),Math.min(entry,tp2),81,15,'rgba(80,140,255,.45)','TP ZONE');
-drawBox(Math.max(entry,sl),Math.min(entry,sl),81,15,'rgba(246,70,93,.35)','SL ZONE');},300);
-out.innerHTML=`<div class="big ${verdict==='LONG'?'long':verdict==='SHORT'?'short':'wait'}">${sym} : ${verdict}</div>
-Bias (4H): <b>${bias}</b> | Price: <b>${fmt(price)}</b><br>
-Supply zone: <b>${fmt(supBot)} - ${fmt(res)}</b><br>Demand zone: <b>${fmt(sup)} - ${fmt(demTop)}</b><br>
-15m engulfing: <b>${engulf?'YES':'Not yet'}</b> | Price for zone: <b>${inZone?'YES':'NO'}</b><hr>
-<b>LIMIT ORDER SETUP</b><br>Limit entry: <b>${fmt(entry)}</b><br>Stop loss: <b>${fmt(sl)}</b><br>
-TP1 (1.5R): <b>${fmt(tp1)}</b><br>TP2: <b>${fmt(tp2)}</b><br>
-Invalidation: ${bias==='LONG'?'close below '+fmt(sup):'close above '+fmt(res)}<br>
-<small>Grey boxes = supply/demand like your example. Blue box = profit zone, red box = loss zone, dotted lines = limit/SL/TP. Set limit order for Bybit only if you agree, no be automatic.</small>`;
+let sweep=bias==='LONG'?d15.slice(-10).some(x=>x.low<demBot&&x.close>demBot):d15.slice(-10).some(x=>x.high>supTop&&x.close<supTop);
+let disp=Math.abs(last.close-last.open)>d15.slice(-15).reduce((a,x)=>a+Math.abs(x.close-x.open),0)/15*1.3;
+let r=rsi(d1.map(x=>x.close)),rsiOk=bias==='LONG'?(r>45&&r<68):(r<55&&r>32);
+let volOk=last.vol>d15.slice(-21,-1).reduce((a,x)=>a+x.vol,0)/20*1.2;
+let inZone=bias==='LONG'?price<=demTop+atr*.3:price>=supBot-atr*.3;
+let checks=[['1D+4H+1H align',htfAlign,20],['4H structure HH/HL or LH/LL',structOk,15],['Correct premium/discount location',locOk,15],
+['Price inside POI zone',inZone,15],['Liquidity sweep',sweep,10],['15m engulfing',engulf,10],['Displacement candle',disp,5],
+['RSI healthy, not overextended',rsiOk,5],['Volume expansion',volOk,5]];
+let score=checks.reduce((a,c)=>a+(c[1]?c[2]:0),0);if(rr<2)score=Math.min(score,89);
+let aPlus=score>=90&&rr>=2;
+let pts=bias==='LONG'?sw.lo.slice(-2):sw.hi.slice(-2);
+trend.setData(pts.map(x=>({time:x.time,value:bias==='LONG'?x.low:x.high})));
+setTimeout(()=>{drawBox(supTop,supBot,35,45,'rgba(150,150,150,.55)','SUPPLY '+fmt(supBot)+'-'+fmt(supTop));
+drawBox(demTop,demBot,35,45,'rgba(150,150,150,.55)','DEMAND '+fmt(demBot)+'-'+fmt(demTop));
+if(aPlus){drawBox(Math.max(entry,tp2),Math.min(entry,tp2),81,14,'rgba(14,203,129,.45)','TP GREEN');
+drawBox(Math.max(entry,sl),Math.min(entry,sl),81,14,'rgba(246,70,93,.40)','SL');}},350);
+if(aPlus)[[entry,'#f0b90b','LIMIT '+fmt(entry)],[sl,'#f6465d','SL '+fmt(sl)],[tp1,'#0ecb81','TP1 '+fmt(tp1)],[tp2,'#0ecb81','TP2 '+fmt(tp2)]]
+.forEach(x=>lines.push(s.createPriceLine({price:x[0],color:x[1],lineWidth:2,lineStyle:2,title:x[2]})));
+let missing=checks.filter(c=>!c[1]).map(c=>c[0]);if(rr<2)missing.push('RR under 1:2, na 1:'+rr.toFixed(2));
+out.innerHTML=`<div class="big ${aPlus?(bias==='LONG'?'long':'short'):'wait'}">${sym} : ${aPlus?'A+ '+bias:'NO A+ SETUP'}</div>
+<b>Confidence: ${score}/100</b> ${aPlus?'✅ 90%+':'❌ under 90%, no limit order'}<br>
+Leaning bias: <b>${bias}</b> | Price: <b>${fmt(price)}</b> | Location: <b>${pos.toFixed(0)}% (${pos<50?'discount':'premium'})</b><br>
+1D: <b>${trends['1D']?'BULLISH':'BEARISH'}</b> | 4H: <b>${trends['4H']?'BULLISH':'BEARISH'}</b> | 1H: <b>${trends['1H']?'BULLISH':'BEARISH'}</b> | RSI: <b>${r.toFixed(0)}</b><br>
+Supply: <b>${fmt(supBot)} - ${fmt(supTop)}</b><br>Demand: <b>${fmt(demBot)} - ${fmt(demTop)}</b><hr>
+${aPlus?`<b>A+ ${bias} LIMIT ORDER</b><br>Limit entry: <b>${fmt(entry)}</b><br>SL: <b>${fmt(sl)}</b><br>TP1: <b>${fmt(tp1)}</b><br>TP2: <b>${fmt(tp2)}</b><br>RR: <b>1:${rr.toFixed(2)}</b>`
+:`<b>NO LIMIT ORDER DROP.</b><br>Wetin missing:<br>• ${missing.join('<br>• ')}<br><br>Wait make price reach POI + confirmation complete, or check another pair.`}<br>
+<small>A+ no mean guaranteed win, e mean all confluence align. Still use proper risk size.</small>`;
 }catch(e){out.innerHTML='Error: '+e.message;}}
 run();
 </script></body></html>
