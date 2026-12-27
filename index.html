@@ -11,35 +11,77 @@ button{background:#f0b90b;color:#000;font-weight:bold;border:0}#chart{height:52v
 <script>
 let chart=LightweightCharts.createChart(document.getElementById('chart'),{layout:{background:{color:'#0b0e11'},textColor:'#ccc'},grid:{vertLines:{color:'#222'},horzLines:{color:'#222'}},timeScale:{timeVisible:true}});
 let series=chart.addCandlestickSeries({upColor:'#0ecb81',downColor:'#f6465d',wickUpColor:'#0ecb81',wickDownColor:'#f6465d',borderVisible:false});
-let trend=chart.addLineSeries({color:'#f0b90b',lineWidth:2});
-async function getK(sym,tf){let m={'15':'15m','60':'1h','240':'4h','D':'1d'};let r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${m[tf]}&limit=200`);let j=await r.json();
+let trend=chart.addLineSeries({color:'#f0b90b',lineWidth:2,priceLineVisible:false,lastValueVisible:false});
+let priceLines=[];
+async function getK(sym,tf){let m={'15':'15m','60':'1h','240':'4h','D':'1d'};let r=await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=${sym}&interval=${m[tf]}&limit=250`);let j=await r.json();
 if(!Array.isArray(j))throw Error('Pair not found');return j.map(x=>({time:x[0]/1000,open:+x[1],high:+x[2],low:+x[3],close:+x[4],vol:+x[5]}));}
 function ema(a,p){let k=2/(p+1),e=a[0];a.forEach(v=>e=v*k+e*(1-k));return e;}
-function fmt(n){return n>=1?n.toFixed(4):n.toPrecision(5);}
-async function run(){let sym=document.getElementById('sym').value.trim().toUpperCase();if(!sym.endsWith('USDT'))sym+='USDT';
+function fmt(n){return n>=100?n.toFixed(2):n>=1?n.toFixed(4):n.toPrecision(5);}
+function swings(d){let hi=[],lo=[];for(let i=3;i<d.length-3;i++){if(d[i].high==Math.max(...d.slice(i-3,i+4).map(x=>x.high)))hi.push(d[i]);
+if(d[i].low==Math.min(...d.slice(i-3,i+4).map(x=>x.low)))lo.push(d[i]);}return{hi,lo};}
+function rsi(c){let g=0,l=0;for(let i=c.length-14;i<c.length;i++){let x=c[i]-c[i-1];x>0?g+=x:l-=x;}return l?100-100/(1+g/l):100;}
+async function run(){let sym=document.getElementById('sym').value.trim().toUpperCase().replace('/','');if(!sym.endsWith('USDT'))sym+='USDT';
 let out=document.getElementById('out');out.innerHTML='Loading '+sym+'...';
-try{let tf=document.getElementById('tf').value;let d=await getK(sym,tf),d4=await getK(sym,'240'),d15=await getK(sym,'15');
+try{let tf=document.getElementById('tf').value;
+let [d,dD,d4,d1,d15]=await Promise.all([getK(sym,tf),getK(sym,'D'),getK(sym,'240'),getK(sym,'60'),getK(sym,'15')]);
+priceLines.forEach(l=>series.removePriceLine(l));priceLines=[];
 series.setData(d);chart.timeScale().fitContent();
-let price=d[d.length-1].close,closes=d4.map(x=>x.close),bias=ema(closes.slice(-60),20)>ema(closes.slice(-60),50)?'LONG':'SHORT';
-let recent=d4.slice(-60),sup=Math.min(...recent.map(x=>x.low)),res=Math.max(...recent.map(x=>x.high));
+let price=d[d.length-1].close,trends={};
+[['1D',dD],['4H',d4],['1H',d1]].forEach(x=>{let c=x[1].map(y=>y.close);trends[x[0]]=ema(c.slice(-80),20)>ema(c.slice(-80),50);});
+let bias=(trends['1D']&&trends['4H'])?'LONG':(!trends['1D']&&!trends['4H'])?'SHORT':(trends['4H']?'LONG':'SHORT');
+let sw=swings(d4);
+let demC=sw.lo.filter(x=>x.low<price).sort((a,b)=>b.low-a.low)[0];
+let supC=sw.hi.filter(x=>x.high>price).sort((a,b)=>a.high-b.high)[0];
+let atr=d4.slice(-14).reduce((a,x)=>a+x.high-x.low,0)/14;
+let sup=demC.low,demTop=Math.min(Math.max(demC.open,demC.close),price-atr*.05);
+if(demTop<=sup)demTop=sup+(price-sup)*.5;
+let res=supC.high,supBot=Math.max(Math.min(supC.open,supC.close),price+atr*.05);
+if(supBot>=res)supBot=res-(res-price)*.5;
 let lows=d.slice(-50).sort((a,b)=>a.low-b.low).slice(0,2).sort((a,b)=>a.time-b.time).map(x=>({time:x.time,value:x.low}));
 let highs=d.slice(-50).sort((a,b)=>b.high-a.high).slice(0,2).sort((a,b)=>a.time-b.time).map(x=>({time:x.time,value:x.high}));
 trend.setData(bias==='LONG'?lows:highs);
-[sup,res].forEach((p,i)=>series.createPriceLine({price:p,color:i?'#f6465d':'#0ecb81',lineWidth:1,title:i?'Resistance/Supply':'Support/Demand'}));
+[[demTop,'#0ecb81','Support/Demand'],[supBot,'#f6465d','Resistance/Supply']].forEach(x=>
+priceLines.push(series.createPriceLine({price:x[0],color:x[1],lineWidth:1,lineStyle:2,title:x[2]})));
+let entry=bias==='LONG'?demTop:supBot;
+let sl=bias==='LONG'?sup-atr*.25:res+atr*.25;
+let risk=Math.abs(entry-sl);
+let tp1=bias==='LONG'?Math.min(entry+risk*1.5,supBot):Math.max(entry-risk*1.5,demTop);
+let tp2=bias==='LONG'?Math.min(entry+risk*2.5,supBot):Math.max(entry-risk*2.5,demTop);
+let rr=Math.abs(tp2-entry)/risk;
 let last=d15[d15.length-1],prev=d15[d15.length-2];
-let sweepEngulf=bias==='LONG'?(last.close>last.open&&last.close>=prev.open&&last.open<=prev.close):(last.close<last.open&&last.close<=prev.open&&last.open>=prev.close);
-let entry=price,sl=bias==='LONG'?sup*0.998:res*1.002,risk=Math.abs(entry-sl);
-let tp1=bias==='LONG'?entry+risk*1.5:entry-risk*1.5,tp2=bias==='LONG'?entry+risk*2.5:entry-risk*2.5;
-let nearZone=bias==='LONG'?price<sup+(res-sup)*0.35:price>res-(res-sup)*0.35;
-let verdict=(nearZone&&sweepEngulf)?bias:'NO TRADE / WAIT';
-out.innerHTML=`<div class="big ${verdict==='LONG'?'long':verdict==='SHORT'?'short':'wait'}">${sym} : ${verdict}</div>
-Bias (4H EMA): <b>${bias}</b><br>Current price: <b>${fmt(price)}</b><br>
-Demand/Support: <b>${fmt(sup)}</b><br>Supply/Resistance: <b>${fmt(res)}</b><br>
-15m sweep + engulfing: <b>${sweepEngulf?'YES':'Not yet'}</b><br>
-Price near correct zone: <b>${nearZone?'YES':'NO, wait for pullback'}</b><br><hr>
-Entry zone: <b>${fmt(entry)}</b><br>Stop loss: <b>${fmt(sl)}</b><br>TP1 (1.5R): <b>${fmt(tp1)}</b><br>TP2 (2.5R): <b>${fmt(tp2)}</b><br>
-Invalidation: ${bias==='LONG'?'4H close below support':'4H close above resistance'}<br>
-<small>Yellow line = trendline. Green/red lines = demand/supply. No trade if verdict na WAIT.</small>`;
+let engulf=bias==='LONG'?(last.close>last.open&&last.close>=prev.open&&last.open<=prev.close):(last.close<last.open&&last.close<=prev.open&&last.open>=prev.close);
+let sweep=bias==='LONG'?d15.slice(-10).some(x=>x.low<sup&&x.close>sup):d15.slice(-10).some(x=>x.high>res&&x.close<res);
+let nearZone=bias==='LONG'?price<=demTop+atr*.3:price>=supBot-atr*.3;
+let rangeHi=Math.max(...d4.slice(-80).map(x=>x.high)),rangeLo=Math.min(...d4.slice(-80).map(x=>x.low));
+let pos=(price-rangeLo)/(rangeHi-rangeLo)*100;
+let locOk=bias==='LONG'?pos<45:pos>55;
+let align=bias==='LONG'?(trends['1D']&&trends['4H']&&trends['1H']):(!trends['1D']&&!trends['4H']&&!trends['1H']);
+let lh=sw.hi.slice(-2),ll=sw.lo.slice(-2);
+let structOk=bias==='LONG'?(lh[1].high>lh[0].high&&ll[1].low>ll[0].low):(lh[1].high<lh[0].high&&ll[1].low<ll[0].low);
+let r=rsi(d1.map(x=>x.close)),rsiOk=bias==='LONG'?(r>45&&r<68):(r<55&&r>32);
+let volOk=last.vol>d15.slice(-21,-1).reduce((a,x)=>a+x.vol,0)/20*1.2;
+let checks=[['1D+4H+1H align',align,20],['4H structure',structOk,15],['Premium/discount location',locOk,15],
+['Price inside POI zone',nearZone,15],['Liquidity sweep',sweep,10],['15m engulfing',engulf,10],
+['RSI healthy',rsiOk,5],['Volume expansion',volOk,5],['RR at least 1:2',rr>=2,5]];
+let score=checks.reduce((a,c)=>a+(c[1]?c[2]:0),0);
+let aPlus=score>=90&&rr>=2;
+let verdict=aPlus?'A+ '+bias:'NO TRADE / WAIT';
+let proj=(trends['1D']&&trends['4H'])?'UP':(!trends['1D']&&!trends['4H'])?'DOWN':'SIDEWAYS';
+let projTarget=proj==='UP'?supBot:proj==='DOWN'?demTop:price;
+let projInvalid=proj==='UP'?sup:proj==='DOWN'?res:price;
+let missing=checks.filter(c=>!c[1]).map(c=>c[0]);
+out.innerHTML=`<div class="big ${aPlus?(bias==='LONG'?'long':'short'):'wait'}">${sym} : ${verdict}</div>
+<b>Confidence: ${score}/100</b> ${aPlus?'✅ A+ setup':'❌ no be A+, no force trade'}<br>
+<b>Projection: ${proj}</b>${proj==='SIDEWAYS'?' (1D and 4H no agree)':' to <b>'+fmt(projTarget)+'</b> | Invalidation: <b>'+fmt(projInvalid)+'</b>'}<br>
+Bias: <b>${bias}</b> | 1D: <b>${trends['1D']?'BULLISH':'BEARISH'}</b> | 4H: <b>${trends['4H']?'BULLISH':'BEARISH'}</b> | 1H: <b>${trends['1H']?'BULLISH':'BEARISH'}</b><br>
+Current price: <b>${fmt(price)}</b> | Location: <b>${pos.toFixed(0)}% (${pos<50?'discount':'premium'})</b> | RSI: <b>${r.toFixed(0)}</b><br>
+Demand/Support: <b>${fmt(sup)} - ${fmt(demTop)}</b><br>Supply/Resistance: <b>${fmt(supBot)} - ${fmt(res)}</b><br>
+15m sweep: <b>${sweep?'YES':'Not yet'}</b> | Engulfing: <b>${engulf?'YES':'Not yet'}</b> | Near correct zone: <b>${nearZone?'YES':'NO'}</b><hr>
+<b>${aPlus?'A+ LIMIT ORDER':'PLANNED LIMIT (only if A+ confirm)'}</b><br>
+Limit EP: <b>${fmt(entry)}</b><br>SL: <b>${fmt(sl)}</b><br>TP1: <b>${fmt(tp1)}</b><br>TP2: <b>${fmt(tp2)}</b><br>RR: <b>1:${rr.toFixed(2)}</b><br>
+Invalidation: <b>${fmt(bias==='LONG'?sup:res)}</b><br>
+${aPlus?'Outcome: <b>Wait for limit fill, then manage to TP1/TP2.</b>':'Wetin missing:<br>• '+missing.join('<br>• ')}<br>
+<small>Yellow line = trendline. Green/red lines = demand/supply. Projection na analysis, no be guarantee.</small>`;
 }catch(e){out.innerHTML='Error: '+e.message+'<br>Check pair name, example BTCUSDT';}}
 run();
 </script></body></html>
